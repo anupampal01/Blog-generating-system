@@ -1,0 +1,152 @@
+{
+  "name": "SEO Pillar Article Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate/pillar"
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "/* build primary prompt */\nconst body = $json;\nconst topic = body.topic || '';\nconst keyword = body.primaryKeyword || '';\nconst geo = body.geo || '';\nconst tone = body.tone || 'professional';\n\nconst prompt1 = `You are a medical content writer producing a medical-grade SEO pillar article (2500-3000 words) for the topic: \"${topic}\". Primary keyword: \"${keyword}\". Write with E-E-A-T, cite credible sources (NIH, NHS, CDC) inline in parentheses, include H1 (with keyword), H2/H3 sections, comparison tables, diet guidance, 'When to see a doctor' section, 5-8 FAQs, meta description (150-160 chars), URL slug, and two CTA variants (soft and direct). Tone: ${tone}. Output as JSON with fields: title, slug, metaDescription, contentHtml, faqs (array), ctaSoft, ctaDirect. Do NOT include any advertisement. Ensure first 100 words contain the keyword.`;\n\nreturn [{ json: { prompt1, topic, keyword, geo } }];"
+      },
+      "name": "Build Primary Prompt",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [500, 250]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.llmprovider.example/v1/generate",
+        "options": {},
+        "headers": {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer {{LLM_API_KEY}}"
+        },
+        "bodyParametersJson": "={\"prompt\": $json[\"prompt1\"], \"max_tokens\": 6000, \"temperature\": 0.2}"
+      },
+      "name": "LLM - Generate Pillar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [750, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "/* parse LLM response into structured fields */\nconst apiResp = $json[\"body\"] || $json;\n// Example: assume provider returns { text: '...json...' } or plain text JSON\nlet text = apiResp.text || apiResp.output || apiResp;\n\n// try to parse JSON inside text\nlet parsed = {};\ntry {\n  if (typeof text === 'string') {\n    parsed = JSON.parse(text);\n  } else parsed = text;\n} catch (e) {\n  // fallback: put whole text into contentHtml\n  parsed = {\n    title: $json.topic || 'Generated Article',\n    slug: (($json[\"keyword\"] || \"\").toLowerCase().replace(/\\s+/g,'-') || 'article') + '-' + Date.now(),\n    metaDescription: (text.slice(0,150) + '...'),\n    contentHtml: text,\n    faqs: [],\n    ctaSoft: '',\n    ctaDirect: ''\n  };\n}\n\nreturn [{ json: parsed }];"
+      },
+      "name": "Parse LLM Response",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [980, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "/* generate JSON-LD for article */\nconst article = $json;\nconst jsonLd = {\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"Article\",\n  \"headline\": article.title,\n  \"description\": article.metaDescription,\n  \"mainEntityOfPage\": article.slug,\n  \"author\": { \"@type\":\"Organization\", \"name\":\"Healthy Gut AI\" },\n  \"datePublished\": new Date().toISOString()\n};\narticle.jsonLd = jsonLd;\nreturn [{ json: article }];"
+      },
+      "name": "Generate JSON-LD",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1200, 250]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "{{BACKEND_URL}}/api/articles",
+        "options": {},
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyParametersJson": "={\"title\": $json.title, \"slug\": $json.slug, \"metaDescription\": $json.metaDescription, \"content\": $json.contentHtml, \"keywords\": [$json.keyword || $json.primaryKeyword], \"faqs\": $json.faqs, \"jsonLd\": $json.jsonLd}"
+      },
+      "name": "Save Article to Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [1450, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "return [{ json: { success: true, savedAt: new Date() } }];"
+      },
+      "name": "Return Success",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1700, 250]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Build Primary Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Primary Prompt": {
+      "main": [
+        [
+          {
+            "node": "LLM - Generate Pillar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM - Generate Pillar": {
+      "main": [
+        [
+          {
+            "node": "Parse LLM Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse LLM Response": {
+      "main": [
+        [
+          {
+            "node": "Generate JSON-LD",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate JSON-LD": {
+      "main": [
+        [
+          {
+            "node": "Save Article to Backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Article to Backend": {
+      "main": [
+        [
+          {
+            "node": "Return Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {}
+}

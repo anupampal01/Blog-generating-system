@@ -1,0 +1,52 @@
+{
+  "name": "SEO Metrics Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "metrics/run"
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "const body = $json;\nconst articleId = body.articleId || (body.id);\nconst content = body.content || body.articleContent || '';\nconst keywords = body.keywords || (body.keywords || []);\n\nfunction keywordDensity(text, keys){\n  if(!keys || keys.length===0) return 0;\n  const words = text.split(/\\s+/).length;\n  let count = 0;\n  keys.forEach(k => { const re = new RegExp('\\\\b'+k+'\\\\b','gi'); const m = text.match(re); if(m) count+=m.length; });\n  return Number(((count/words)*100).toFixed(2));\n}\n\nfunction readabilityFlesch(text){\n  const sentences = Math.max(1, (text.match(/[.!?]+/g) || []).length);\n  const wordsArr = text.match(/\\w+\\b/g) || [];\n  const words = Math.max(1, wordsArr.length);\n  // rough syllable estimate\n  const syllables = wordsArr.reduce((sum,w)=> sum + (w.match(/[aeiouy]{1,2}/gi)||[]).length,0);\n  const score = 206.835 - 1.015 * (words / sentences) - 84.6 * (syllables / words);\n  return Number(score.toFixed(2));\n}\n\nconst kwDensity = keywordDensity(content, keywords);\nconst readability = readabilityFlesch(content);\n\nreturn [{ json: { articleId, keywordDensity: kwDensity, readabilityScore: readability } }];"
+      },
+      "name": "Compute Metrics",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [500, 250]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "{{BACKEND_URL}}/api/metrics/{{ $json[\"articleId\"] }}",
+        "headers": { "Content-Type": "application/json" },
+        "bodyParametersJson": "={\"keywordDensity\": $json.keywordDensity, \"readabilityScore\": $json.readabilityScore}"
+      },
+      "name": "Save Metrics to Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [780, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "return [{ json: { ok: true } }];"
+      },
+      "name": "Return OK",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1000, 250]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Compute Metrics", "type": "main", "index": 0 }]] },
+    "Compute Metrics": { "main": [[{ "node": "Save Metrics to Backend", "type": "main", "index": 0 }]] },
+    "Save Metrics to Backend": { "main": [[{ "node": "Return OK", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": {}
+}

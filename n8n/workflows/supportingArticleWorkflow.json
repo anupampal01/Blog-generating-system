@@ -1,0 +1,78 @@
+{
+  "name": "Supporting Article Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate/supporting"
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "const body = $json;\nconst topic = body.topic || '';\nconst keyword = body.primaryKeyword || '';\nconst prompt = `Write a supporting SEO article (1000-1500 words) about ${topic}. Primary keyword: ${keyword}. Include H2/H3, bullet lists, 3 FAQs, meta description (150-160 chars), and 2 suggested internal link slugs (comma-separated). Output JSON.`;\nreturn [{ json: { prompt, topic, keyword } }];"
+      },
+      "name": "Build Prompt",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [500, 250]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.llmprovider.example/v1/generate",
+        "headers": {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer {{LLM_API_KEY}}"
+        },
+        "bodyParametersJson": "={\"prompt\": $json.prompt, \"max_tokens\": 3000, \"temperature\": 0.2}"
+      },
+      "name": "LLM - Generate Supporting",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [750, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "let text = $json.body && $json.body.text ? $json.body.text : $json.body || $json;\nlet parsed = {};\ntry { parsed = typeof text === 'string' ? JSON.parse(text) : text; } catch(e) { parsed = { title: $json.topic + ' — Supporting', slug: ($json.keyword||'').toLowerCase().replace(/\\s+/g,'-')+'-'+Date.now(), metaDescription: (text||'').slice(0,150), contentHtml: text, internalLinks: [] } }\nreturn [{ json: parsed }];"
+      },
+      "name": "Parse LLM",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [980, 250]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "{{BACKEND_URL}}/api/articles",
+        "headers": { "Content-Type": "application/json" },
+        "bodyParametersJson": "={\"title\": $json.title, \"slug\": $json.slug, \"metaDescription\": $json.metaDescription, \"content\": $json.contentHtml, \"keywords\": [$json.keyword || $json.primaryKeyword], \"faqs\": $json.faqs, \"suggestedInternalLinks\": $json.suggestedInternalLinks || [] }"
+      },
+      "name": "Save Supporting Article",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [1200, 250]
+    },
+    {
+      "parameters": {
+        "functionCode": "return [{ json: { ok: true } }];"
+      },
+      "name": "Return",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1450, 250]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Build Prompt", "type": "main", "index": 0 }]] },
+    "Build Prompt": { "main": [[{ "node": "LLM - Generate Supporting", "type": "main", "index": 0 }]] },
+    "LLM - Generate Supporting": { "main": [[{ "node": "Parse LLM", "type": "main", "index": 0 }]] },
+    "Parse LLM": { "main": [[{ "node": "Save Supporting Article", "type": "main", "index": 0 }]] },
+    "Save Supporting Article": { "main": [[{ "node": "Return", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": {}
+}
